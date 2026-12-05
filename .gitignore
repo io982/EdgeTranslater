@@ -1,0 +1,22 @@
+# This public repository only tracks the distribution and its browser tests.
+# Add new public files here after checking their contents and metadata.
+*
+!/.gitignore
+!/README.md
+!/extension/
+!/extension/manifest.json
+!/extension/background.js
+!/extension/page.js
+!/extension/popup.css
+!/extension/popup.html
+!/extension/popup.js
+!/extension/translation.html
+!/extension/translation.js
+!/extension/icons/
+!/extension/icons/book-16.png
+!/extension/icons/book-32.png
+!/extension/icons/book-48.png
+!/extension/icons/book-128.png
+!/tests/
+!/tests/background.test.cjs
+!/tests/page.test.cjs
