@@ -2,6 +2,12 @@ importScripts("page.js");
 
 let opening;
 async function prepare() {
+  // Ollama rejects extension origins. Only this extension's own requests to it get a local Origin.
+  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [1], addRules: [{
+    id: 1,
+    action: { type: "modifyHeaders", requestHeaders: [{ header: "origin", operation: "set", value: "http://127.0.0.1" }] },
+    condition: { initiatorDomains: [chrome.runtime.id], requestDomains: ["127.0.0.1"], resourceTypes: ["xmlhttprequest"] }
+  }] });
   if (!(await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] })).length) {
     opening ??= chrome.offscreen.createDocument({
       url: "translation.html",

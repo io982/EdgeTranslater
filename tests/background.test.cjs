@@ -47,6 +47,29 @@ async function exercise(origin) {
     await until(() => status.textContent === "Переведено фрагментов: 2.");
     next.contentDocument.querySelector("#restore").click();
     await until(async () => await read() === "One <code>x</code> two");
+    const third = await popup();
+    const engine = third.contentDocument.querySelector("#engine");
+    const values = [...engine.options].map(option => option.value).join();
+    if (values !== "edge,ollama:fake:1b,ollama:thinker:1b,ollama:translategemma:fake") throw Error("Engines: " + values);
+    engine.value = "ollama:thinker:1b";
+    third.contentDocument.querySelector("#start").click();
+    const ollamaStatus = third.contentDocument.querySelector("#status");
+    await until(() => ollamaStatus.textContent.startsWith("Перевод остановлен. Модель thinker:1b отвечает слишком длинно"));
+    if (await read() !== "One <code>x</code> two") throw Error("Truncated reply reached the page");
+    engine.value = "ollama:fake:1b";
+    third.contentDocument.querySelector("#start").click();
+    await until(async () => await read() === "Один <code>x</code> два");
+    await until(() => ollamaStatus.textContent === "Переведено фрагментов: 2.");
+    third.contentDocument.querySelector("#restore").click();
+    await until(async () => await read() === "One <code>x</code> two");
+    engine.value = "ollama:translategemma:fake";
+    third.contentDocument.querySelector("#start").click();
+    await until(async () => await read() === "Один <code>x</code> два");
+    await until(() => ollamaStatus.textContent === "Переведено фрагментов: 2.");
+    third.contentDocument.querySelector("#restore").click();
+    await until(async () => await read() === "One <code>x</code> two");
+    const fourth = await popup();
+    if (fourth.contentDocument.querySelector("#engine").value !== "ollama:translategemma:fake") throw Error("Engine not remembered");
     outcome = "PASS";
   } catch (error) {
     outcome = error.stack;
@@ -55,7 +78,34 @@ async function exercise(origin) {
   await chrome.windows.remove((await chrome.windows.getCurrent()).id);
 }
 
-test("Edge finishes translation after the popup disappears and restores from a new popup", async () => {
+// Mimics Ollama, including its refusal of requests with an extension Origin.
+async function fakeOllama(req, res) {
+  const origin = req.headers.origin;
+  if (origin && origin !== "http://127.0.0.1") {
+    res.statusCode = 403;
+    return res.end(JSON.stringify({ error: "forbidden origin " + origin }));
+  }
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  const data = body ? JSON.parse(body) : {};
+  if (req.url === "/api/tags") {
+    return res.end(JSON.stringify({ models: [{ name: "fake:1b" }, { name: "embed" }, { name: "thinker:1b" }, { name: "translategemma:fake" }] }));
+  }
+  if (req.url === "/api/show") {
+    return res.end(JSON.stringify({ capabilities: data.model === "embed" ? ["embedding"] : ["completion"] }));
+  }
+  if (req.url === "/api/generate") return res.end(JSON.stringify({ done: true }));
+  if (data.model === "thinker:1b") return res.end(JSON.stringify({ message: { content: "Okay, let's" }, done_reason: "length" }));
+  const prompt = data.messages.at(-1).content.split("\n\n\n").at(-1);
+  // TranslateGemma gets its own single-message prompt; other models get a system prompt.
+  const gemma = "You are a professional English (en) to Russian (ru) translator.";
+  const valid = data.options.num_ctx === 4096 && (data.model === "translategemma:fake" ?
+    data.messages.length === 1 && data.messages[0].role === "user" && data.messages[0].content.startsWith(gemma) :
+    data.model === "fake:1b" && data.messages[0].content.includes("from English to Russian"));
+  res.end(JSON.stringify({ message: { content: valid ? "<think>x</think>" + { "One [1] two": "Один [1] два" }[prompt] : "?" } }));
+}
+
+test("Edge and Ollama finish translation after the popup disappears and restore from a new popup", async () => {
   const edge = [process.env.EDGE_PATH, ...["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"]
     .map(key => path.join(process.env[key] || "", "Microsoft/Edge/Application/msedge.exe"))]
     .find(file => file && fs.existsSync(file));
@@ -68,6 +118,8 @@ test("Edge finishes translation after the popup disappears and restores from a n
       for await (const chunk of req) result += chunk;
       res.end();
       done.resolve(result);
+    } else if (req.url.startsWith("/api/")) {
+      await fakeOllama(req, res);
     } else {
       res.setHeader("Content-Type", "text/html");
       res.end("<p>One <code>x</code> two</p>");
@@ -89,10 +141,10 @@ test("Edge finishes translation after the popup disappears and restores from a n
     fs.writeFileSync(path.join(ext, "harness.js"), "(" + exercise + ")(" + JSON.stringify(origin) + ")");
     const model = `globalThis.Translator = { async create() { return {
       async translate(text) { await new Promise(resolve => setTimeout(resolve, 200));
-        return ({One:"Один",two:"два"})[text]; }, destroy() {}
+        return ({"One [1] two":"Один [1] два"})[text]; }, destroy() {}
     }; } };\n`;
     const runner = path.join(ext, "translation.js");
-    fs.writeFileSync(runner, model + fs.readFileSync(runner, "utf8"));
+    fs.writeFileSync(runner, model + fs.readFileSync(runner, "utf8").replace('"http://127.0.0.1:11434"', JSON.stringify(origin)));
     browser = spawn(edge, ["--headless", "--no-first-run", "--disable-gpu",
       "--disable-background-timer-throttling", "--disable-background-networking",
       "--disable-extensions-except=" + ext, "--load-extension=" + ext,

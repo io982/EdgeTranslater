@@ -1,3 +1,4 @@
+const engine = document.querySelector("#engine");
 const source = document.querySelector("#source");
 const target = document.querySelector("#target");
 const start = document.querySelector("#start");
@@ -9,9 +10,14 @@ for (const select of [source, target]) {
     select.add(new Option(names.of(code), code));
   }
 }
+engine.add(new Option("Edge — встроенная модель", "edge"));
 let tabId, documentId, timer;
+function addModel(name) {
+  const value = "ollama:" + name;
+  if (![...engine.options].some(option => option.value === value)) engine.add(new Option("Ollama — " + name, value));
+}
 function busy(value) {
-  source.disabled = target.disabled = start.disabled = restore.disabled = value;
+  engine.disabled = source.disabled = target.disabled = start.disabled = restore.disabled = value;
 }
 async function request(action, extra = {}) {
   const result = await chrome.runtime.sendMessage({ to: "translation", action, tabId, documentId, ...extra });
@@ -32,7 +38,7 @@ function display(result) {
 }
 start.onclick = () => {
   busy(true);
-  request("start", { source: source.value, target: target.value }).then(display, failure);
+  request("start", { engine: engine.value, source: source.value, target: target.value }).then(display, failure);
 };
 restore.onclick = () => {
   busy(true);
@@ -52,7 +58,11 @@ async function initialize() {
   ]);
   if (ready.error) throw Error(ready.error);
   documentId = frames[0].documentId;
-  const result = await request("status");
+  const [result, { models }] = await Promise.all([request("status"), request("engines")]);
+  for (const name of models) addModel(name);
+  // Keep a remembered model selectable even while Ollama is not running.
+  if (result.engine.startsWith("ollama:")) addModel(result.engine.slice("ollama:".length));
+  engine.value = result.engine;
   source.value = result.source;
   target.value = result.target;
   display(result);
