@@ -3,6 +3,7 @@
 *
 !/.gitignore
 !/README.md
+!/LICENSE
 !/extension/
 !/extension/manifest.json
 !/extension/background.js
