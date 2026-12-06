@@ -1,12 +1,16 @@
 {
   "manifest_version": 3,
   "name": "Перевод с сохранением разметки",
-  "version": "1.1.0",
-  "description": "Переводит страницу встроенной моделью Edge, сохраняя код и оформление.",
+  "version": "1.2.0",
+  "description": "Переводит страницу встроенной моделью Edge или моделью Ollama, сохраняя код и оформление.",
   "permissions": [
     "activeTab",
     "scripting",
-    "offscreen"
+    "offscreen",
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:11434/*"
   ],
   "action": {
     "default_popup": "popup.html",
